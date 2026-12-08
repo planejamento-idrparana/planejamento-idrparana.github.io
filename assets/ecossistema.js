@@ -111,6 +111,10 @@ window.ECOSSISTEMA = [
         nome: 'Arranjos Regionais 2027', url: 'https://arranjos-regionais-idr.github.io', tag: 'Acesso restrito',
         descricao: 'Montagem dos arranjos regionais de 2027: cada regional combina cadeias produtivas, áreas transversais, público, municípios e equipe, com acesso por código da DEPLAN.',
       },
+      {
+        nome: 'Tarefas Deplan', url: 'tarefas/', tag: 'Acesso restrito',
+        descricao: 'Quadro de tarefas da equipe de desenvolvimento: especificação, revisão e entrega de cada demanda, com indicadores de tempo e retrabalho. Entra com a matrícula e a senha dos Arranjos Regionais.',
+      },
     ],
   },
   {
