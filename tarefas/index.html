@@ -222,6 +222,18 @@ class SupaStore {
     if (error) throw new Error(/invalid/i.test(error.message) ? 'Matrícula ou senha incorreta.' : error.message);
   }
   async sair() { await this.sb.auth.signOut(); }
+  /* API dos Arranjos Regionais (mesmo projeto): situação e troca da senha inicial */
+  async api(fn, ...args) {
+    const { data } = await this.sb.auth.getSession();
+    const token = data.session ? data.session.access_token : '';
+    const r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args: [token, ...args] }) });
+    if (!r.ok) throw new Error('Falha de comunicação (' + r.status + ').');
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.erro || 'Erro no servidor.');
+    return j.dados;
+  }
+  async situacaoSenha() { try { return (await this.api('minhaSessao')).senha || null; } catch (e) { return null; } }
+  async trocarSenha(nova) { await this.api('trocarSenha', nova); }
   async eu() {
     const id = this.ok(await this.sb.rpc('eu'));
     if (!id) return null;
@@ -287,11 +299,32 @@ async function entrarOuLogin() {
       $('#nav').innerHTML = '';
       $('#user').innerHTML = `Matrícula ${esc(String(sessao.email || '').split('@')[0])} <button id="sair">Sair</button>`;
       $('#sair').onclick = () => S.store.sair();
-      $('#app').innerHTML = '<div class="login"><h2>Acesso não liberado</h2><p class="muted">Sua matrícula ainda não está na equipe, ou você ainda usa a senha temporária. Troque a senha no sistema de Arranjos Regionais ou peça à coordenação para incluir você.</p></div>';
+      const mat = String(sessao.email || '').split('@')[0];
+      const sit = S.store.situacaoSenha ? await S.store.situacaoSenha() : null;
+      if (sit === 'trocar') return telaTrocarSenha(mat);
+      if (sit === 'vencida') { $('#app').innerHTML = '<div class="login"><h2>Senha inicial vencida</h2><p class="muted">A senha inicial vale 15 dias. Peça à coordenação para liberar de novo.</p></div>'; return; }
+      $('#app').innerHTML = '<div class="login"><h2>Acesso não liberado</h2><p class="muted">Sua matrícula ainda não está na equipe do quadro. Peça à coordenação para incluir você.</p></div>';
       return;
     }
     await carregar();
   } catch (e) { erro(e); }
+}
+
+function telaTrocarSenha(mat) {
+  $('#app').innerHTML = `<form class="login" id="fsenha">
+    <h2>Crie sua senha</h2><p class="muted">Você entrou com a senha inicial. Escolha uma senha definitiva, com 8 caracteres ou mais e sem a matrícula. Ela passa a valer também nos Arranjos Regionais.</p>
+    <label class="f">Nova senha<input type="password" id="nova" required minlength="8" autocomplete="new-password"></label>
+    <label class="f">Repita a nova senha<input type="password" id="repete" required minlength="8" autocomplete="new-password"></label>
+    <button class="btn primary" type="submit">Gravar senha</button><p class="muted" id="smsg" role="alert"></p></form>`;
+  $('#fsenha').onsubmit = async ev => {
+    ev.preventDefault();
+    const nova = $('#nova').value, msg = $('#smsg');
+    if (nova.length < 8) { msg.textContent = 'A senha precisa de pelo menos 8 caracteres.'; return; }
+    if (nova !== $('#repete').value) { msg.textContent = 'As senhas não conferem.'; return; }
+    msg.textContent = 'Gravando…';
+    try { await S.store.trocarSenha(nova); await S.store.entrar(mat, nova); toast('Senha definitiva gravada'); }
+    catch (e) { msg.textContent = e.message; }
+  };
 }
 
 function telaLogin() {
