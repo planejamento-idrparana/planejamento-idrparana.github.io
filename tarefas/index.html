@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Tarefas Deplan</title>
-<meta name="claude:search" content="Quadro kanban de tarefas para uma pequena equipe de desenvolvimento, com colunas a fazer, fazendo, em revisão e entregue. Cada tarefa traz uma especificação, um nível de dificuldade, responsável, revisor, horas e se a IA ajudou. Inclui painel de indicadores e área da coordenação para níveis da equipe.">
+<meta name="claude:search" content="Quadro kanban de tarefas de uma equipe de planejamento e dados, com colunas a fazer, fazendo, em revisão e entregue. Cada cartão traz tipo de trabalho, sistema ou projeto, prioridade, responsável, prazo e histórico, com filtros por pessoa e um painel de carga da equipe.">
 <style>:root{color-scheme:light}</style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
 <style>
@@ -43,6 +43,10 @@ main{padding:24px;max-width:1500px;margin:0 auto}
 .nv{font-weight:700;padding:2px 8px;border-radius:99px;font-size:12px}
 .n1{background:#DCE6F2;color:var(--dark)}.n2{background:#C6D8EC;color:var(--dark)}.n3{background:#F6D7BD;color:#5C2D0A}.n4{background:var(--accent);color:#1A1208}
 .ia{background:#DDEFE3;color:#1E5A36;font-weight:700;padding:2px 8px;border-radius:99px}
+.tp{background:#EDE7DA;color:var(--dark);font-weight:600;padding:2px 8px;border-radius:99px}
+.pri{font-weight:700;padding:2px 8px;border-radius:99px}.pri.urgente{background:#F4C7C3;color:#7A1F17}.pri.alta{background:#F6D7BD;color:#5C2D0A}.pri.baixa{background:#E7ECF2;color:var(--muted)}
+.proj{font-size:12px;font-weight:600;color:var(--accent-d);margin:0;text-transform:uppercase;letter-spacing:.03em}
+.toolbar select{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);font:inherit}
 .who{font-size:13px;color:var(--muted);margin:0}
 .volta{font-size:12px;color:var(--accent-d);margin:6px 0 0;font-weight:600}
 .atras{color:var(--err);font-weight:600}
@@ -123,9 +127,12 @@ const STATUS = [
   { id: 'entregue', nome: 'Entregue' }
 ];
 const STATUS_NOME = Object.fromEntries(STATUS.map(s => [s.id, s.nome]));
-const PAPEIS = { especificacao: 'Especificação e testes', desenvolvimento: 'Desenvolvimento e revisão', referencia: 'Referência em IA', coordenacao: 'Coordenação' };
+const PAPEIS = { geral: 'Equipe', desenvolvimento: 'Desenvolvimento', dados: 'Dados e painéis', especificacao: 'Especificação e testes', referencia: 'Referência em IA', coordenacao: 'Coordenação' };
 const NIVEIS = { 1: 'Chat', 2: 'Entender', 3: 'Agente', 4: 'Autonomia' };
-const CAMPOS = ['titulo','objetivo','contexto','pronto_quando','nao_mexer','teste','nivel','status','responsavel_id','revisor_id','prazo','horas','usou_ia'];
+const TIPOS = { desenvolvimento: 'Desenvolvimento', dados: 'Dados e painéis', relatorio: 'Relatório e análise', documentacao: 'Documentação', articulacao: 'Reunião e articulação', suporte: 'Suporte', administrativo: 'Administrativo', outro: 'Outro' };
+const PRIORIDADES = { urgente: 'Urgente', alta: 'Alta', normal: 'Normal', baixa: 'Baixa' };
+const ORDEM_PRI = { urgente: 0, alta: 1, normal: 2, baixa: 3 };
+const CAMPOS = ['titulo','categoria','projeto','prioridade','objetivo','contexto','pronto_quando','nao_mexer','teste','nivel','status','responsavel_id','revisor_id','prazo','horas','usou_ia'];
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtData = d => { if (!d) return ''; const [y, m, dd] = String(d).slice(0, 10).split('-'); return `${dd}/${m}/${y}`; };
@@ -136,7 +143,7 @@ const nulo = v => (v === '' || v === undefined ? null : v);
 /* ===== Modo demonstração: dados só neste navegador ===== */
 class DemoStore {
   constructor() {
-    this.demo = true; this.key = 'deplan-tarefas-demo-v1';
+    this.demo = true; this.key = 'deplan-tarefas-demo-v2';
     let d = null; try { d = JSON.parse(localStorage.getItem(this.key)); } catch (e) {}
     this.d = d || this.semente();
   }
@@ -148,18 +155,18 @@ class DemoStore {
       { id: 'p4', nome: 'Pessoa C', matricula: '0004', papel: 'referencia', coordena: false, ativo: true }
     ];
     const agora = Date.now(), dia = 864e5, iso = n => new Date(agora - n * dia).toISOString();
-    const t = (id, o) => Object.assign({ id, objetivo: '', contexto: '', pronto_quando: '', nao_mexer: '', teste: '', nivel: 1, status: 'a_fazer', responsavel_id: null, revisor_id: null, criado_por: 'p1', prazo: null, horas: null, usou_ia: null, voltas_revisao: 0, criado_em: iso(10), atualizado_em: iso(1), iniciado_em: null, entregue_em: null }, o);
+    const t = (id, o) => Object.assign({ id, categoria: 'outro', projeto: null, prioridade: 'normal', objetivo: '', contexto: '', pronto_quando: '', nao_mexer: '', teste: '', nivel: 1, status: 'a_fazer', responsavel_id: null, revisor_id: null, criado_por: 'p1', prazo: null, horas: null, usou_ia: null, voltas_revisao: 0, criado_em: iso(10), atualizado_em: iso(1), iniciado_em: null, entregue_em: null }, o);
     return {
       seq: 7, seqE: 1,
       pessoas: p,
       niveis: { p1: 4, p2: 1, p3: 2, p4: 3 },
       tarefas: [
-        t(1, { titulo: 'Subir cópia local do sistema em Docker', nivel: 3, status: 'entregue', responsavel_id: 'p4', revisor_id: 'p3', horas: 3, usou_ia: true, iniciado_em: iso(9), entregue_em: iso(8), objetivo: 'Ter o sistema e o banco rodando localmente, sem dados reais.', pronto_quando: 'Todos conseguem abrir o sistema na própria máquina.' }),
-        t(2, { titulo: 'Escrever o CLAUDE.md do sistema', nivel: 2, status: 'revisao', responsavel_id: 'p3', revisor_id: 'p4', iniciado_em: iso(3), objetivo: 'Registrar versões, convenções e o que nunca mexer.', pronto_quando: 'Arquivo revisado por toda a equipe.' }),
-        t(3, { titulo: 'Mapear o módulo [nome] e gerar README', nivel: 2, status: 'fazendo', responsavel_id: 'p2', revisor_id: 'p3', iniciado_em: iso(1), prazo: hoje() }),
-        t(4, { titulo: 'Especificar a demanda [nome da demanda]', nivel: 1, status: 'a_fazer', responsavel_id: 'p2' }),
-        t(5, { titulo: 'Corrigir lentidão do relatório [nome]', nivel: 3, status: 'a_fazer', objetivo: 'O relatório deve abrir em poucos segundos.', nao_mexer: 'Estrutura das tabelas.', teste: 'Comparar o resultado com a versão atual.' }),
-        t(6, { titulo: 'Testes nos pontos críticos do cadastro', nivel: 4, status: 'a_fazer' })
+        t(1, { titulo: 'Subir cópia local do sistema em Docker', categoria: 'desenvolvimento', projeto: 'Sistema X', nivel: 3, status: 'entregue', responsavel_id: 'p4', revisor_id: 'p3', horas: 3, usou_ia: true, iniciado_em: iso(9), entregue_em: iso(8), objetivo: 'Ter o sistema e o banco rodando localmente, sem dados reais.', pronto_quando: 'Todos conseguem abrir o sistema na própria máquina.' }),
+        t(2, { titulo: 'Atualizar o painel de atendimentos do mês', categoria: 'dados', projeto: 'BIs', status: 'revisao', responsavel_id: 'p3', revisor_id: 'p4', iniciado_em: iso(3), objetivo: 'Painel com os dados do mês fechado.', pronto_quando: 'Números conferidos com a fonte.' }),
+        t(3, { titulo: 'Relatório trimestral para a diretoria', categoria: 'relatorio', prioridade: 'alta', status: 'fazendo', responsavel_id: 'p2', iniciado_em: iso(1), prazo: hoje() }),
+        t(4, { titulo: 'Reunião com a regional sobre a programação', categoria: 'articulacao', status: 'a_fazer', responsavel_id: 'p2' }),
+        t(5, { titulo: 'Corrigir lentidão do relatório [nome]', categoria: 'desenvolvimento', projeto: 'Sistema X', prioridade: 'urgente', nivel: 3, status: 'a_fazer', objetivo: 'O relatório deve abrir em poucos segundos.', nao_mexer: 'Estrutura das tabelas.', teste: 'Comparar o resultado com a versão atual.' }),
+        t(6, { titulo: 'Responder ofício sobre dados de produtores', categoria: 'administrativo', prioridade: 'baixa', status: 'a_fazer' })
       ],
       eventos: [{ id: 1, tarefa_id: 1, autor_id: 'p4', tipo: 'comentario', texto: 'Funcionou com um dump só da estrutura.', criado_em: iso(8) }]
     };
@@ -244,7 +251,7 @@ class SupaStore {
 }
 
 /* ===== Estado e carregamento ===== */
-const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], aba: 'quadro', soMinhas: false };
+const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], aba: 'quadro', filtro: { pessoa: '', tipo: '', projeto: '' } };
 const $ = sel => document.querySelector(sel);
 const nomeDe = id => (S.pessoas.find(p => p.id === id) || {}).nome || '';
 const coord = () => !!(S.eu && S.eu.coordena);
@@ -316,21 +323,36 @@ function render() {
 
 function cartao(t) {
   const atrasada = t.prazo && t.status !== 'entregue' && t.prazo < hoje();
+  const tipo = t.categoria || 'outro', pri = t.prioridade || 'normal';
   return `<article class="tcard" draggable="true" tabindex="0" data-id="${t.id}" aria-label="Tarefa ${t.id}: ${esc(t.titulo)}">
-    <div class="meta"><span class="nv n${t.nivel}" title="Nível ${t.nivel}: ${NIVEIS[t.nivel]}">N${t.nivel}</span><span>#${t.id}</span>${t.usou_ia ? '<span class="ia">Com IA</span>' : ''}</div>
+    ${t.projeto ? `<p class="proj">${esc(t.projeto)}</p>` : ''}
+    <div class="meta"><span class="tp">${esc(TIPOS[tipo] || tipo)}</span>${pri !== 'normal' ? `<span class="pri ${pri}">${PRIORIDADES[pri]}</span>` : ''}<span>#${t.id}</span>${t.usou_ia ? '<span class="ia">Com IA</span>' : ''}</div>
     <h3>${esc(t.titulo)}</h3>
     <p class="who">${esc(nomeDe(t.responsavel_id) || 'Sem responsável')}${t.prazo ? ` · <span class="${atrasada ? 'atras' : ''}">${atrasada ? 'atrasada, ' : ''}até ${fmtData(t.prazo)}</span>` : ''}</p>
     ${t.voltas_revisao ? `<p class="volta">Voltou da revisão ${t.voltas_revisao}x</p>` : ''}
   </article>`;
 }
 
+const projetos = () => [...new Set(S.tarefas.map(t => (t.projeto || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+function filtradas() {
+  const f = S.filtro;
+  return S.tarefas.filter(t =>
+    (!f.pessoa || (f.pessoa === 'minhas' ? (t.responsavel_id === S.eu.id || t.revisor_id === S.eu.id) : f.pessoa === 'ninguem' ? !t.responsavel_id : t.responsavel_id === f.pessoa)) &&
+    (!f.tipo || (t.categoria || 'outro') === f.tipo) &&
+    (!f.projeto || (t.projeto || '').trim() === f.projeto));
+}
+const ordenar = (a, b) => (ORDEM_PRI[a.prioridade || 'normal'] - ORDEM_PRI[b.prioridade || 'normal']) || String(a.prazo || '9999').localeCompare(String(b.prazo || '9999')) || a.id - b.id;
+
 function vQuadro() {
-  const ts = S.tarefas.filter(t => !S.soMinhas || t.responsavel_id === S.eu.id || t.revisor_id === S.eu.id);
+  const ts = filtradas(), f = S.filtro;
+  const opt = (v, n, sel) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(n)}</option>`;
   return `<div class="toolbar"><button class="btn primary" data-act="nova">Nova tarefa</button>
-    <label class="chk"><input type="checkbox" id="soMinhas" ${S.soMinhas ? 'checked' : ''}> Só as minhas (responsável ou revisor)</label>
-    <span class="muted">Arraste os cartões entre as colunas, ou abra um cartão para mudar o status.</span></div>
+    <select data-filtro="pessoa" aria-label="Filtrar por pessoa">${opt('', 'Todas as pessoas', f.pessoa)}${opt('minhas', 'Só as minhas', f.pessoa)}${opt('ninguem', 'Sem responsável', f.pessoa)}${S.pessoas.filter(p => p.ativo !== false).map(p => opt(p.id, p.nome, f.pessoa)).join('')}</select>
+    <select data-filtro="tipo" aria-label="Filtrar por tipo">${opt('', 'Todos os tipos', f.tipo)}${Object.entries(TIPOS).map(([k, v]) => opt(k, v, f.tipo)).join('')}</select>
+    <select data-filtro="projeto" aria-label="Filtrar por sistema ou projeto">${opt('', 'Todos os sistemas e projetos', f.projeto)}${projetos().map(p => opt(p, p, f.projeto)).join('')}</select>
+    <span class="muted">Arraste os cartões entre as colunas, ou abra um cartão para editar.</span></div>
   <div class="board">${STATUS.map(s => {
-    const lista = ts.filter(t => t.status === s.id);
+    const lista = ts.filter(t => t.status === s.id).sort(ordenar);
     return `<section class="col" data-status="${s.id}" aria-label="${s.nome}"><h2>${s.nome}<span>${lista.length}</span></h2>
       ${lista.map(cartao).join('') || '<p class="empty">Nada aqui.</p>'}</section>`;
   }).join('')}</div>`;
@@ -352,11 +374,25 @@ function vPainel() {
   ent.forEach(t => { if (!t.entregue_em) return; const w = inicioSemana(t.entregue_em).getTime(); const s = semanas.find(x => x.ini.getTime() === w); if (s) s.n++; });
   const max = Math.max(1, ...semanas.map(s => s.n));
   const meu = S.niveis[S.eu.id];
+  const abertas = S.tarefas.filter(t => t.status !== 'entregue');
+  const atrasadas = abertas.filter(t => t.prazo && t.prazo < hoje());
+  const porPessoa = S.pessoas.filter(p => p.ativo !== false).map(p => {
+    const ab = abertas.filter(t => t.responsavel_id === p.id);
+    return { nome: p.nome, a_fazer: ab.filter(t => t.status === 'a_fazer').length, fazendo: ab.filter(t => t.status === 'fazendo').length, revisao: ab.filter(t => t.status === 'revisao').length, atras: ab.filter(t => t.prazo && t.prazo < hoje()).length, total: ab.length };
+  }).filter(x => x.total).sort((a, b) => b.total - a.total);
+  const semResp = abertas.filter(t => !t.responsavel_id).length;
+  const porTipo = Object.entries(TIPOS).map(([k, v]) => [v, abertas.filter(t => (t.categoria || 'outro') === k).length]).filter(x => x[1]);
   return `<div class="grid kpis">
-    <div class="kpi"><p class="l">Tarefas entregues</p><p class="v">${ent.length}</p><p class="s">${andamento} em andamento</p></div>
-    <div class="kpi"><p class="l">Entregues com ajuda da IA</p><p class="v">${ent.length ? Math.round(100 * comIA.length / ent.length) + '%' : '–'}</p><p class="s">${comIA.length} de ${ent.length}</p></div>
-    <div class="kpi"><p class="l">Horas médias por tarefa</p><p class="v">${num(hIA)} <span class="muted">com IA</span></p><p class="s">${num(hSem)} h sem IA</p></div>
-    <div class="kpi"><p class="l">Voltas de revisão por entrega</p><p class="v">${num(voltas)}</p><p class="s">Quanto menor, menos retrabalho</p></div>
+    <div class="kpi"><p class="l">Abertas</p><p class="v">${abertas.length}</p><p class="s">${andamento} em andamento · ${semResp} sem responsável</p></div>
+    <div class="kpi"><p class="l">Atrasadas</p><p class="v" style="${atrasadas.length ? 'color:var(--err)' : ''}">${atrasadas.length}</p><p class="s">Prazo vencido e ainda abertas</p></div>
+    <div class="kpi"><p class="l">Tarefas entregues</p><p class="v">${ent.length}</p><p class="s">${num(voltas)} voltas de revisão por entrega</p></div>
+    <div class="kpi"><p class="l">Entregues com ajuda da IA</p><p class="v">${ent.length ? Math.round(100 * comIA.length / ent.length) + '%' : '–'}</p><p class="s">${num(hIA)} h com IA · ${num(hSem)} h sem IA</p></div>
+  </div>
+  <div class="grid two" style="margin-top:16px">
+    <div class="panel"><h2>Abertas por pessoa</h2>
+      ${porPessoa.length ? `<table><tr><th>Pessoa</th><th>A fazer</th><th>Fazendo</th><th>Revisão</th><th>Atrasadas</th></tr>${porPessoa.map(x => `<tr><td>${esc(x.nome)}</td><td>${x.a_fazer}</td><td>${x.fazendo}</td><td>${x.revisao}</td><td class="${x.atras ? 'atras' : ''}">${x.atras}</td></tr>`).join('')}</table>` : '<p class="muted">Nenhuma tarefa aberta com responsável.</p>'}</div>
+    <div class="panel"><h2>Abertas por tipo</h2>
+      ${porTipo.length ? `<table>${porTipo.map(([n, c]) => `<tr><td>${esc(n)}</td><td>${c}</td></tr>`).join('')}</table>` : '<p class="muted">Nenhuma tarefa aberta.</p>'}</div>
   </div>
   <div class="grid two" style="margin-top:16px">
     <div class="panel"><h2>Entregas por semana</h2>
@@ -407,7 +443,7 @@ function opcoesPessoas(sel, nivelTarefa) {
 
 async function abrirTarefa(t, opts = {}) {
   const nova = !t;
-  t = t ? { ...t, ...opts.forcar } : { status: 'a_fazer', nivel: 1 };
+  t = t ? { ...t, ...opts.forcar } : { status: 'a_fazer', nivel: 1, categoria: S.filtro.tipo || 'outro', prioridade: 'normal', projeto: S.filtro.projeto || '' };
   const dlg = $('#dlg');
   const f = (k, rot, dica, tipo = 'textarea') => `<label class="f">${rot}${dica ? ` <span class="hint">${dica}</span>` : ''}${tipo === 'textarea' ? `<textarea name="${k}">${esc(t[k])}</textarea>` : `<input name="${k}" value="${esc(t[k])}">`}</label>`;
   dlg.innerHTML = `<form id="ftarefa" method="dialog">
@@ -416,8 +452,13 @@ async function abrirTarefa(t, opts = {}) {
       ${opts.aviso ? `<div class="msg info">${esc(opts.aviso)}</div>` : ''}<div id="ferr"></div>
       <label class="f" style="margin-bottom:12px">Título<input name="titulo" required value="${esc(t.titulo)}"></label>
       <div class="row">
+        <label class="f">Tipo<select name="categoria">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${(t.categoria || 'outro') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="f">Sistema ou projeto<input name="projeto" maxlength="80" list="lprojetos" value="${esc(t.projeto || '')}" placeholder="Ex.: GETEC, BIs, PSH"></label>
+        <label class="f">Prioridade<select name="prioridade">${Object.entries(PRIORIDADES).map(([k, v]) => `<option value="${k}" ${(t.prioridade || 'normal') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      </div>
+      <datalist id="lprojetos">${projetos().map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+      <div class="row">
         <label class="f">Status<select name="status">${STATUS.map(s => `<option value="${s.id}" ${t.status === s.id ? 'selected' : ''}>${s.nome}</option>`).join('')}</select></label>
-        <label class="f">Nível<select name="nivel">${[1, 2, 3, 4].map(n => `<option value="${n}" ${Number(t.nivel) === n ? 'selected' : ''}>${n} ${NIVEIS[n]}</option>`).join('')}</select></label>
         <label class="f">Prazo<input type="date" name="prazo" value="${esc(t.prazo || '')}"></label>
       </div>
       <div class="row">
@@ -425,16 +466,17 @@ async function abrirTarefa(t, opts = {}) {
         <label class="f">Revisor<select name="revisor_id">${opcoesPessoas(t.revisor_id, t.nivel)}</select></label>
       </div>
       <div id="sug"></div>
-      <fieldset><legend>Especificação</legend>
-        ${f('objetivo', 'Objetivo', 'o que muda para quem usa')}
-        ${f('contexto', 'Contexto', 'onde fica, quais arquivos')}
-        ${f('pronto_quando', 'Pronto quando', 'como saber que terminou')}
-        ${f('nao_mexer', 'Não mexer', 'o que precisa continuar igual')}
-        ${f('teste', 'Teste', 'passo a passo para validar')}
+      <fieldset><legend>Detalhes <span class="hint">preencha o que fizer sentido</span></legend>
+        ${f('objetivo', 'Descrição', 'o que precisa ser feito e por quê')}
+        ${f('contexto', 'Contexto e links', 'onde fica, quem pediu, documentos')}
+        ${f('pronto_quando', 'Entrega esperada', 'como saber que terminou')}
+        ${f('nao_mexer', 'Cuidados', 'o que não pode ser afetado')}
+        ${f('teste', 'Como conferir', 'quem ou o que valida a entrega')}
       </fieldset>
-      <fieldset><legend>Registro</legend><div class="row" style="margin:0">
+      <fieldset><legend>Registro <span class="hint">opcional</span></legend><div class="row" style="margin:0">
         <label class="f">Horas gastas<input type="number" name="horas" min="0" step="0.5" value="${t.horas ?? ''}"></label>
         <label class="f">A IA ajudou?<select name="usou_ia"><option value="">Não informado</option><option value="sim" ${t.usou_ia === true ? 'selected' : ''}>Sim</option><option value="nao" ${t.usou_ia === false ? 'selected' : ''}>Não</option></select></label>
+        <label class="f">Nível na trilha de IA<select name="nivel">${[1, 2, 3, 4].map(n => `<option value="${n}" ${Number(t.nivel) === n ? 'selected' : ''}>${n} ${NIVEIS[n]}</option>`).join('')}</select></label>
       </div></fieldset>
       <div class="acts">${!nova && coord() ? '<button type="button" class="btn danger" data-excluir>Excluir</button>' : ''}<span class="sp"></span>
         <button type="button" class="btn" data-fechar>Cancelar</button><button type="submit" class="btn primary">Salvar</button></div>
@@ -469,6 +511,7 @@ async function abrirTarefa(t, opts = {}) {
     const fd = new FormData(form), d = { id: t.id };
     CAMPOS.forEach(c => { if (fd.has(c)) d[c] = fd.get(c); });
     d.titulo = (d.titulo || '').trim();
+    d.projeto = (d.projeto || '').trim();
     d.nivel = Number(d.nivel);
     d.horas = d.horas === '' ? null : Number(d.horas);
     d.usou_ia = d.usou_ia === 'sim' ? true : d.usou_ia === 'nao' ? false : null;
@@ -492,8 +535,7 @@ function confirmarDentro(texto) {
 function validar(d) {
   if (!d.titulo) return 'Dê um título para a tarefa.';
   if (d.revisor_id && d.revisor_id === d.responsavel_id) return 'O revisor precisa ser uma pessoa diferente do responsável.';
-  if ((d.status === 'revisao' || d.status === 'entregue') && !d.revisor_id) return 'Escolha quem vai revisar antes de mandar para revisão ou entregar.';
-  if (d.status === 'entregue' && (d.horas == null || d.usou_ia == null)) return 'Para entregar, informe as horas gastas e se a IA ajudou.';
+  if (d.status === 'revisao' && !d.revisor_id) return 'Escolha quem vai revisar antes de mandar para revisão.';
   return null;
 }
 
@@ -532,7 +574,8 @@ document.addEventListener('keydown', ev => {
   if (c && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); abrirTarefa(S.tarefas.find(t => t.id === Number(c.dataset.id))); }
 });
 document.addEventListener('change', async ev => {
-  if (ev.target.id === 'soMinhas') { S.soMinhas = ev.target.checked; return render(); }
+  const fk = ev.target.dataset && ev.target.dataset.filtro;
+  if (fk) { S.filtro[fk] = ev.target.value; return render(); }
   const nv = ev.target.dataset && ev.target.dataset.nivelDe;
   if (nv) { try { await S.store.definirNivel(nv, Number(ev.target.value)); S.niveis[nv] = Number(ev.target.value); toast('Nível atualizado'); } catch (e) { erro(e); } }
 });

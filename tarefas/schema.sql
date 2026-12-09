@@ -160,3 +160,14 @@ create policy eventos_ler on public.eventos for select to authenticated using (p
 drop policy if exists eventos_comentar on public.eventos;
 create policy eventos_comentar on public.eventos for insert to authenticated
   with check (tipo = 'comentario' and autor_id = public.eu());
+
+-- ===== 2026-12-09: cards genéricos (qualquer tipo de trabalho da equipe) =====
+alter table public.tarefas
+  add column if not exists categoria text not null default 'outro'
+    check (categoria in ('desenvolvimento', 'dados', 'relatorio', 'documentacao', 'articulacao', 'suporte', 'administrativo', 'outro')),
+  add column if not exists projeto text check (projeto is null or length(projeto) <= 80),
+  add column if not exists prioridade text not null default 'normal'
+    check (prioridade in ('baixa', 'normal', 'alta', 'urgente'));
+alter table public.pessoas drop constraint if exists pessoas_papel_check;
+alter table public.pessoas add constraint pessoas_papel_check
+  check (papel in ('geral', 'especificacao', 'desenvolvimento', 'dados', 'referencia', 'coordenacao'));
