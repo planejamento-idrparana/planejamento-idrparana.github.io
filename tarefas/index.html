@@ -302,7 +302,7 @@ class SupaStore {
 }
 
 /* ===== Estado e carregamento ===== */
-const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], atividades: [], temAtiv: false, abertas: {}, raias: true, fechadas: {}, aba: 'quadro', filtro: { pessoa: '', tipo: '', projeto: '', atividade: '' } };
+const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], atividades: [], temAtiv: false, abertas: {}, raias: true, fechadas: {}, aba: 'atividades', filtro: { pessoa: '', tipo: '', projeto: '', atividade: '' } };
 const nomeAtiv = id => (S.atividades.find(a => a.id === id) || {}).nome || '';
 const $ = sel => document.querySelector(sel);
 const nomeDe = id => (S.pessoas.find(p => p.id === id) || {}).nome || '';
@@ -388,9 +388,9 @@ function telaLogin() {
 
 /* ===== Renderização ===== */
 function render() {
-  const abas = [['quadro', 'Quadro']];
+  const abas = [];
   if (S.temAtiv) abas.push(['atividades', 'Atividades']);
-  abas.push(['painel', 'Painel']);
+  abas.push(['quadro', 'Tarefas'], ['painel', 'Painel']);
   if (coord()) abas.push(['equipe', 'Equipe']);
   $('#nav').innerHTML = abas.map(([id, n]) => `<button data-aba="${id}" class="${S.aba === id ? 'on' : ''}" aria-current="${S.aba === id}">${n}</button>`).join('');
   $('#user').innerHTML = `${esc(S.eu.nome)}${S.store.demo ? '' : ' <button id="sair">Sair</button>'}`;
