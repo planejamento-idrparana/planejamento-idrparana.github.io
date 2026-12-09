@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Tarefas Deplan</title>
-<meta name="claude:search" content="Quadro kanban de tarefas de uma equipe de planejamento e dados, com colunas a fazer, fazendo, em revisão e entregue. Tarefas se agrupam em atividades, com uma aba de andamento por atividade para a chefia. Cada cartão traz tipo de trabalho, sistema ou projeto, prioridade, responsável, prazo e histórico, com filtros por pessoa e um painel de carga da equipe.">
+<meta name="claude:search" content="Quadro kanban de tarefas de uma equipe de planejamento e dados, com colunas a fazer, fazendo, em revisão e entregue. Tarefas se agrupam em atividades, mostradas como raias no quadro, com uma aba de andamento por atividade para a chefia. Cada cartão traz tipo de trabalho, sistema ou projeto, prioridade, responsável, prazo e histórico, com filtros por pessoa e um painel de carga da equipe.">
 <style>:root{color-scheme:light}</style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
 <style>
@@ -99,6 +99,19 @@ legend{font-weight:700;font-size:13px;padding:0 6px;color:var(--dark)}
 .login{max-width:420px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px}
 .login h2{font-family:'Space Grotesk',Arial,sans-serif;margin:0 0 6px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--dark);color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;z-index:10}
+.lanes{overflow-x:auto;padding-bottom:12px}
+.lanes .heads,.lane .cells{display:grid;grid-template-columns:repeat(4,minmax(250px,1fr));gap:16px;min-width:1040px}
+.lanes .heads h2{font-family:'Space Grotesk',Arial,sans-serif;font-size:16px;margin:0;padding:8px 12px;background:var(--dark);color:var(--light);border-radius:10px;display:flex;justify-content:space-between}
+.lanes .heads h2 span{color:var(--soft);font-weight:500}
+.lane{margin-top:14px;border-top:2px solid var(--line);padding-top:10px;min-width:1040px}
+.lane-h{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 4px 10px}
+.lane-h .tog{background:none;border:0;cursor:pointer;font-family:'Space Grotesk',Arial,sans-serif;font-size:17px;font-weight:700;color:var(--dark);padding:4px 0;text-align:left}
+.lane-h .prog{width:140px}
+.lane-h .lk{background:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px;font-weight:600;cursor:pointer;color:var(--dark)}
+.lane-h .lk:hover{border-color:var(--accent)}
+.lane .col{min-height:84px}
+.lane .ativ{display:none}
+.lane.fechada .cells{display:none}
 @media (max-width:700px){main{padding:14px}.board{grid-template-columns:repeat(4,82vw)}}
 </style>
 </head>
@@ -286,7 +299,7 @@ class SupaStore {
 }
 
 /* ===== Estado e carregamento ===== */
-const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], atividades: [], temAtiv: false, abertas: {}, aba: 'quadro', filtro: { pessoa: '', tipo: '', projeto: '', atividade: '' } };
+const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], atividades: [], temAtiv: false, abertas: {}, raias: true, fechadas: {}, aba: 'quadro', filtro: { pessoa: '', tipo: '', projeto: '', atividade: '' } };
 const nomeAtiv = id => (S.atividades.find(a => a.id === id) || {}).nome || '';
 const $ = sel => document.querySelector(sel);
 const nomeDe = id => (S.pessoas.find(p => p.id === id) || {}).nome || '';
@@ -415,12 +428,49 @@ function vQuadro() {
     ${S.temAtiv ? `<select data-filtro="atividade" aria-label="Filtrar por atividade">${opt('', 'Todas as atividades', f.atividade)}${opt('sem', 'Sem atividade', f.atividade)}${S.atividades.map(a => opt(String(a.id), a.nome, f.atividade)).join('')}</select>` : ''}
     <select data-filtro="tipo" aria-label="Filtrar por tipo">${opt('', 'Todos os tipos', f.tipo)}${Object.entries(TIPOS).map(([k, v]) => opt(k, v, f.tipo)).join('')}</select>
     <select data-filtro="projeto" aria-label="Filtrar por sistema ou projeto">${opt('', 'Todos os sistemas e projetos', f.projeto)}${projetos().map(p => opt(p, p, f.projeto)).join('')}</select>
-    <span class="muted">Arraste os cartões entre as colunas, ou abra um cartão para editar.</span></div>
-  <div class="board">${STATUS.map(s => {
+    ${S.temAtiv ? `<label class="chk"><input type="checkbox" data-raias ${S.raias ? 'checked' : ''}> Raias por atividade</label>` : ''}
+    <span class="muted">Arraste os cartões entre as colunas${S.temAtiv && S.raias ? ' e entre as raias' : ''}, ou abra um cartão para editar.</span></div>
+  ${S.temAtiv && S.raias ? vRaias(ts) : `<div class="board">${STATUS.map(s => {
     const lista = ts.filter(t => t.status === s.id).sort(ordenar);
     return `<section class="col" data-status="${s.id}" aria-label="${s.nome}"><h2>${s.nome}<span>${lista.length}</span></h2>
       ${lista.map(cartao).join('') || '<p class="empty">Nada aqui.</p>'}</section>`;
-  }).join('')}</div>`;
+  }).join('')}</div>`}`;
+}
+
+/* Uma raia por atividade: as colunas de status se repetem dentro de cada raia. */
+function vRaias(ts) {
+  const f = S.filtro, filtrando = !!(f.pessoa || f.tipo || f.projeto);
+  const ordemSit = { andamento: 0, planejada: 1, pausada: 2, concluida: 3 };
+  const existe = id => S.atividades.some(a => a.id === id);
+  let raias = [...S.atividades]
+    .sort((a, b) => (ordemSit[a.situacao] - ordemSit[b.situacao]) || String(a.prazo || '9999').localeCompare(String(b.prazo || '9999')) || a.nome.localeCompare(b.nome, 'pt-BR'))
+    .map(a => ({ chave: String(a.id), a, ts: ts.filter(t => t.atividade_id === a.id) }));
+  raias.push({ chave: 'sem', a: null, ts: ts.filter(t => !t.atividade_id || !existe(t.atividade_id)) });
+  if (/^\d+$/.test(f.atividade)) raias = raias.filter(r => r.chave === f.atividade);
+  else if (f.atividade === 'sem') raias = raias.filter(r => r.chave === 'sem');
+  /* Raia vazia some quando há filtro ou a atividade já foi concluída; as demais ficam para receber cartões. */
+  raias = raias.filter(r => r.ts.length || (!filtrando && r.a && r.a.situacao !== 'concluida') || (!filtrando && !r.a && f.atividade === 'sem'));
+  const heads = `<div class="heads">${STATUS.map(s => `<h2>${s.nome}<span>${ts.filter(t => t.status === s.id).length}</span></h2>`).join('')}</div>`;
+  const raia = r => {
+    const todas = r.a ? S.tarefas.filter(t => t.atividade_id === r.a.id) : [];
+    const res = resumoAtiv(todas), fechada = !!S.fechadas[r.chave];
+    const venc = r.a && r.a.prazo && r.a.situacao !== 'concluida' && r.a.prazo < hoje();
+    return `<section class="lane${fechada ? ' fechada' : ''}" aria-label="Raia ${esc(r.a ? r.a.nome : 'Sem atividade')}">
+      <div class="lane-h">
+        <button type="button" class="tog" data-raia="${r.chave}" aria-expanded="${!fechada}">${fechada ? '▸' : '▾'} ${esc(r.a ? r.a.nome : 'Sem atividade')} <span class="muted">(${r.ts.length})</span></button>
+        ${r.a ? `<span class="sit ${r.a.situacao}">${SITUACOES[r.a.situacao]}</span>
+        <div class="prog" role="img" aria-label="${res.ent} de ${res.total} tarefas entregues"><b style="width:${res.pct}%"></b></div><span class="muted">${res.ent}/${res.total} entregues</span>
+        ${r.a.responsavel_id ? `<span class="muted">· ${esc(nomeDe(r.a.responsavel_id))}</span>` : ''}
+        ${r.a.prazo ? `<span class="muted ${venc ? 'atras' : ''}">· até ${fmtData(r.a.prazo)}</span>` : ''}
+        <button type="button" class="lk" data-editar-ativ="${r.a.id}">Editar atividade</button>` : ''}
+        <button type="button" class="lk" data-nova-na-raia="${r.a ? r.a.id : ''}">+ Tarefa</button>
+      </div>
+      <div class="cells">${STATUS.map(s => {
+        const lista = r.ts.filter(t => t.status === s.id).sort(ordenar);
+        return `<div class="col" data-status="${s.id}" data-ativ="${r.a ? r.a.id : ''}" aria-label="${s.nome}">${lista.map(cartao).join('')}</div>`;
+      }).join('')}</div></section>`;
+  };
+  return `<div class="lanes">${heads}${raias.map(raia).join('') || '<p class="empty">Nenhuma tarefa com esses filtros.</p>'}</div>`;
 }
 
 function media(arr) { return arr.length ? arr.reduce((a, b) => a + Number(b), 0) / arr.length : null; }
@@ -600,7 +650,7 @@ function opcoesPessoas(sel, nivelTarefa) {
 
 async function abrirTarefa(t, opts = {}) {
   const nova = !t;
-  t = t ? { ...t, ...opts.forcar } : { status: 'a_fazer', nivel: 1, atividade_id: /^\d+$/.test(S.filtro.atividade) ? Number(S.filtro.atividade) : (opts.atividade || null), categoria: S.filtro.tipo || 'outro', prioridade: 'normal', projeto: S.filtro.projeto || '' };
+  t = t ? { ...t, ...opts.forcar } : { status: 'a_fazer', nivel: 1, atividade_id: opts.atividade || (!opts.semAtiv && /^\d+$/.test(S.filtro.atividade) ? Number(S.filtro.atividade) : null), categoria: S.filtro.tipo || 'outro', prioridade: 'normal', projeto: S.filtro.projeto || '' };
   const dlg = $('#dlg');
   const f = (k, rot, dica, tipo = 'textarea') => `<label class="f">${rot}${dica ? ` <span class="hint">${dica}</span>` : ''}${tipo === 'textarea' ? `<textarea name="${k}">${esc(t[k])}</textarea>` : `<input name="${k}" value="${esc(t[k])}">`}</label>`;
   dlg.innerHTML = `<form id="ftarefa" method="dialog">
@@ -711,13 +761,16 @@ async function carregarHist(id) {
   } catch (e) { if ($('#hist')) $('#hist').innerHTML = '<li class="q">Não foi possível carregar o histórico.</li>'; }
 }
 
-async function mover(id, status) {
+async function mover(id, status, atividade) {
   const t = S.tarefas.find(x => x.id === id);
-  if (!t || t.status === status) return;
-  const d = { ...t, status };
-  const msg = validar(d);
-  if (msg) return abrirTarefa(t, { forcar: { status }, aviso: msg });
-  try { await S.store.salvarTarefa({ id, status }); await carregar(); } catch (e) { erro(e); }
+  if (!t) return;
+  const muda = { };
+  if (t.status !== status) muda.status = status;
+  if (atividade !== undefined && (t.atividade_id || null) !== atividade) muda.atividade_id = atividade;
+  if (!Object.keys(muda).length) return;
+  const msg = validar({ ...t, ...muda });
+  if (msg) return abrirTarefa(t, { forcar: muda, aviso: msg });
+  try { await S.store.salvarTarefa({ id, ...muda }); await carregar(); if ('atividade_id' in muda) toast(atividade ? 'Tarefa movida para ' + nomeAtiv(atividade) : 'Tarefa ficou sem atividade'); } catch (e) { erro(e); }
 }
 
 /* ===== Eventos globais ===== */
@@ -731,6 +784,10 @@ document.addEventListener('click', async ev => {
   if (ed) return abrirAtividade(S.atividades.find(a => a.id === Number(ed.dataset.editarAtiv)));
   const at = ev.target.closest('[data-abrir-tarefa]');
   if (at) return abrirTarefa(S.tarefas.find(t => t.id === Number(at.dataset.abrirTarefa)));
+  const rt = ev.target.closest('[data-raia]');
+  if (rt) { S.fechadas[rt.dataset.raia] = !S.fechadas[rt.dataset.raia]; return render(); }
+  const nr = ev.target.closest('[data-nova-na-raia]');
+  if (nr) return abrirTarefa(null, { atividade: nr.dataset.novaNaRaia ? Number(nr.dataset.novaNaRaia) : null, semAtiv: !nr.dataset.novaNaRaia });
   const ex = ev.target.closest('[data-expandir]');
   if (ex) { S.abertas[ex.dataset.expandir] = !S.abertas[ex.dataset.expandir]; return render(); }
   const c = ev.target.closest('.tcard');
@@ -745,6 +802,7 @@ document.addEventListener('keydown', ev => {
 document.addEventListener('change', async ev => {
   const fk = ev.target.dataset && ev.target.dataset.filtro;
   if (fk) { S.filtro[fk] = ev.target.value; return render(); }
+  if (ev.target.matches && ev.target.matches('[data-raias]')) { S.raias = ev.target.checked; return render(); }
   const nv = ev.target.dataset && ev.target.dataset.nivelDe;
   if (nv) { try { await S.store.definirNivel(nv, Number(ev.target.value)); S.niveis[nv] = Number(ev.target.value); toast('Nível atualizado'); } catch (e) { erro(e); } }
 });
@@ -761,7 +819,8 @@ document.addEventListener('dragleave', ev => { const col = ev.target.closest && 
 document.addEventListener('drop', ev => {
   const col = ev.target.closest && ev.target.closest('.col'); if (!col) return;
   ev.preventDefault(); col.classList.remove('over');
-  const id = Number(ev.dataTransfer.getData('text/plain')); if (id) mover(id, col.dataset.status);
+  const id = Number(ev.dataTransfer.getData('text/plain'));
+  if (id) mover(id, col.dataset.status, 'ativ' in col.dataset ? (col.dataset.ativ ? Number(col.dataset.ativ) : null) : undefined);
 });
 
 iniciar();
