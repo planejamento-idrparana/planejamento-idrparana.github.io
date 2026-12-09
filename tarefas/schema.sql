@@ -171,3 +171,37 @@ alter table public.tarefas
 alter table public.pessoas drop constraint if exists pessoas_papel_check;
 alter table public.pessoas add constraint pessoas_papel_check
   check (papel in ('geral', 'especificacao', 'desenvolvimento', 'dados', 'referencia', 'coordenacao'));
+
+-- ===== 2026-12-09: atividades (agrupam várias tarefas, visão da chefia) =====
+create table if not exists public.atividades (
+  id bigint generated always as identity primary key,
+  nome text not null check (length(nome) between 1 and 120),
+  descricao text check (descricao is null or length(descricao) <= 2000),
+  resultado text check (resultado is null or length(resultado) <= 1000),
+  responsavel_id uuid references public.pessoas on delete set null,
+  inicio date,
+  prazo date,
+  situacao text not null default 'andamento'
+    check (situacao in ('planejada', 'andamento', 'pausada', 'concluida')),
+  criado_por uuid references public.pessoas on delete set null default public.eu(),
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+alter table public.tarefas
+  add column if not exists atividade_id bigint references public.atividades on delete set null;
+create index if not exists tarefas_atividade_idx on public.tarefas (atividade_id);
+
+alter table public.atividades enable row level security;
+revoke all on public.atividades from anon, public;
+grant select, insert, update, delete on public.atividades to authenticated;
+
+drop policy if exists atividades_ler on public.atividades;
+create policy atividades_ler on public.atividades for select to authenticated using (public.eu() is not null);
+drop policy if exists atividades_incluir on public.atividades;
+create policy atividades_incluir on public.atividades for insert to authenticated with check (public.eu() is not null);
+drop policy if exists atividades_editar on public.atividades;
+create policy atividades_editar on public.atividades for update to authenticated
+  using (public.eu() is not null) with check (public.eu() is not null);
+drop policy if exists atividades_excluir on public.atividades;
+create policy atividades_excluir on public.atividades for delete to authenticated
+  using (public.e_coord() or criado_por = public.eu());

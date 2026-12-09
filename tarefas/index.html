@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Tarefas Deplan</title>
-<meta name="claude:search" content="Quadro kanban de tarefas de uma equipe de planejamento e dados, com colunas a fazer, fazendo, em revisão e entregue. Cada cartão traz tipo de trabalho, sistema ou projeto, prioridade, responsável, prazo e histórico, com filtros por pessoa e um painel de carga da equipe.">
+<meta name="claude:search" content="Quadro kanban de tarefas de uma equipe de planejamento e dados, com colunas a fazer, fazendo, em revisão e entregue. Tarefas se agrupam em atividades, com uma aba de andamento por atividade para a chefia. Cada cartão traz tipo de trabalho, sistema ou projeto, prioridade, responsável, prazo e histórico, com filtros por pessoa e um painel de carga da equipe.">
 <style>:root{color-scheme:light}</style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
 <style>
@@ -45,6 +45,9 @@ main{padding:24px;max-width:1500px;margin:0 auto}
 .ia{background:#DDEFE3;color:#1E5A36;font-weight:700;padding:2px 8px;border-radius:99px}
 .tp{background:#EDE7DA;color:var(--dark);font-weight:600;padding:2px 8px;border-radius:99px}
 .pri{font-weight:700;padding:2px 8px;border-radius:99px}.pri.urgente{background:#F4C7C3;color:#7A1F17}.pri.alta{background:#F6D7BD;color:#5C2D0A}.pri.baixa{background:#E7ECF2;color:var(--muted)}
+.ativ{font-size:12px;font-weight:700;color:var(--water);margin:0 0 2px}
+.prog{height:8px;background:var(--col);border-radius:99px;overflow:hidden;min-width:90px}.prog b{display:block;height:100%;background:var(--ok)}
+.arow{cursor:pointer}.arow:hover td{background:#F3EFE5}.sub td{background:#FAF8F2;font-size:13px}.sit{font-weight:600;padding:2px 8px;border-radius:99px;font-size:12px;background:#E7ECF2}.sit.andamento{background:#DCE6F2}.sit.concluida{background:#DDEFE3;color:#1E5A36}.sit.pausada{background:#F6D7BD;color:#5C2D0A}
 .proj{font-size:12px;font-weight:600;color:var(--accent-d);margin:0;text-transform:uppercase;letter-spacing:.03em}
 .toolbar select{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);font:inherit}
 .who{font-size:13px;color:var(--muted);margin:0}
@@ -131,8 +134,9 @@ const PAPEIS = { geral: 'Equipe', desenvolvimento: 'Desenvolvimento', dados: 'Da
 const NIVEIS = { 1: 'Chat', 2: 'Entender', 3: 'Agente', 4: 'Autonomia' };
 const TIPOS = { desenvolvimento: 'Desenvolvimento', dados: 'Dados e painéis', relatorio: 'Relatório e análise', documentacao: 'Documentação', articulacao: 'Reunião e articulação', suporte: 'Suporte', administrativo: 'Administrativo', outro: 'Outro' };
 const PRIORIDADES = { urgente: 'Urgente', alta: 'Alta', normal: 'Normal', baixa: 'Baixa' };
+const SITUACOES = { planejada: 'Planejada', andamento: 'Em andamento', pausada: 'Pausada', concluida: 'Concluída' };
 const ORDEM_PRI = { urgente: 0, alta: 1, normal: 2, baixa: 3 };
-const CAMPOS = ['titulo','categoria','projeto','prioridade','objetivo','contexto','pronto_quando','nao_mexer','teste','nivel','status','responsavel_id','revisor_id','prazo','horas','usou_ia'];
+const CAMPOS = ['titulo','atividade_id','categoria','projeto','prioridade','objetivo','contexto','pronto_quando','nao_mexer','teste','nivel','status','responsavel_id','revisor_id','prazo','horas','usou_ia'];
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtData = d => { if (!d) return ''; const [y, m, dd] = String(d).slice(0, 10).split('-'); return `${dd}/${m}/${y}`; };
@@ -143,7 +147,7 @@ const nulo = v => (v === '' || v === undefined ? null : v);
 /* ===== Modo demonstração: dados só neste navegador ===== */
 class DemoStore {
   constructor() {
-    this.demo = true; this.key = 'deplan-tarefas-demo-v2';
+    this.demo = true; this.key = 'deplan-tarefas-demo-v3';
     let d = null; try { d = JSON.parse(localStorage.getItem(this.key)); } catch (e) {}
     this.d = d || this.semente();
   }
@@ -155,17 +159,21 @@ class DemoStore {
       { id: 'p4', nome: 'Pessoa C', matricula: '0004', papel: 'referencia', coordena: false, ativo: true }
     ];
     const agora = Date.now(), dia = 864e5, iso = n => new Date(agora - n * dia).toISOString();
-    const t = (id, o) => Object.assign({ id, categoria: 'outro', projeto: null, prioridade: 'normal', objetivo: '', contexto: '', pronto_quando: '', nao_mexer: '', teste: '', nivel: 1, status: 'a_fazer', responsavel_id: null, revisor_id: null, criado_por: 'p1', prazo: null, horas: null, usou_ia: null, voltas_revisao: 0, criado_em: iso(10), atualizado_em: iso(1), iniciado_em: null, entregue_em: null }, o);
+    const t = (id, o) => Object.assign({ id, atividade_id: null, categoria: 'outro', projeto: null, prioridade: 'normal', objetivo: '', contexto: '', pronto_quando: '', nao_mexer: '', teste: '', nivel: 1, status: 'a_fazer', responsavel_id: null, revisor_id: null, criado_por: 'p1', prazo: null, horas: null, usou_ia: null, voltas_revisao: 0, criado_em: iso(10), atualizado_em: iso(1), iniciado_em: null, entregue_em: null }, o);
     return {
-      seq: 7, seqE: 1,
+      seq: 7, seqE: 1, seqA: 3,
+      atividades: [
+        { id: 1, nome: 'Modernização do Sistema X', descricao: 'Levar o sistema para uma base atual, com cópia local e testes.', resultado: 'Sistema rodando na versão nova, sem perder dados.', responsavel_id: 'p4', inicio: iso(20).slice(0, 10), prazo: null, situacao: 'andamento', criado_em: iso(20) },
+        { id: 2, nome: 'Prestação de contas do trimestre', descricao: 'Painéis e relatório que a diretoria recebe no fim do trimestre.', resultado: 'Relatório entregue à diretoria.', responsavel_id: 'p2', inicio: iso(7).slice(0, 10), prazo: hoje(), situacao: 'andamento', criado_em: iso(7) }
+      ],
       pessoas: p,
       niveis: { p1: 4, p2: 1, p3: 2, p4: 3 },
       tarefas: [
-        t(1, { titulo: 'Subir cópia local do sistema em Docker', categoria: 'desenvolvimento', projeto: 'Sistema X', nivel: 3, status: 'entregue', responsavel_id: 'p4', revisor_id: 'p3', horas: 3, usou_ia: true, iniciado_em: iso(9), entregue_em: iso(8), objetivo: 'Ter o sistema e o banco rodando localmente, sem dados reais.', pronto_quando: 'Todos conseguem abrir o sistema na própria máquina.' }),
-        t(2, { titulo: 'Atualizar o painel de atendimentos do mês', categoria: 'dados', projeto: 'BIs', status: 'revisao', responsavel_id: 'p3', revisor_id: 'p4', iniciado_em: iso(3), objetivo: 'Painel com os dados do mês fechado.', pronto_quando: 'Números conferidos com a fonte.' }),
-        t(3, { titulo: 'Relatório trimestral para a diretoria', categoria: 'relatorio', prioridade: 'alta', status: 'fazendo', responsavel_id: 'p2', iniciado_em: iso(1), prazo: hoje() }),
+        t(1, { titulo: 'Subir cópia local do sistema em Docker', atividade_id: 1, categoria: 'desenvolvimento', projeto: 'Sistema X', nivel: 3, status: 'entregue', responsavel_id: 'p4', revisor_id: 'p3', horas: 3, usou_ia: true, iniciado_em: iso(9), entregue_em: iso(8), objetivo: 'Ter o sistema e o banco rodando localmente, sem dados reais.', pronto_quando: 'Todos conseguem abrir o sistema na própria máquina.' }),
+        t(2, { titulo: 'Atualizar o painel de atendimentos do mês', atividade_id: 2, categoria: 'dados', projeto: 'BIs', status: 'revisao', responsavel_id: 'p3', revisor_id: 'p4', iniciado_em: iso(3), objetivo: 'Painel com os dados do mês fechado.', pronto_quando: 'Números conferidos com a fonte.' }),
+        t(3, { titulo: 'Relatório trimestral para a diretoria', atividade_id: 2, categoria: 'relatorio', prioridade: 'alta', status: 'fazendo', responsavel_id: 'p2', iniciado_em: iso(1), prazo: hoje() }),
         t(4, { titulo: 'Reunião com a regional sobre a programação', categoria: 'articulacao', status: 'a_fazer', responsavel_id: 'p2' }),
-        t(5, { titulo: 'Corrigir lentidão do relatório [nome]', categoria: 'desenvolvimento', projeto: 'Sistema X', prioridade: 'urgente', nivel: 3, status: 'a_fazer', objetivo: 'O relatório deve abrir em poucos segundos.', nao_mexer: 'Estrutura das tabelas.', teste: 'Comparar o resultado com a versão atual.' }),
+        t(5, { titulo: 'Corrigir lentidão do relatório [nome]', atividade_id: 1, categoria: 'desenvolvimento', projeto: 'Sistema X', prioridade: 'urgente', nivel: 3, status: 'a_fazer', objetivo: 'O relatório deve abrir em poucos segundos.', nao_mexer: 'Estrutura das tabelas.', teste: 'Comparar o resultado com a versão atual.' }),
         t(6, { titulo: 'Responder ofício sobre dados de produtores', categoria: 'administrativo', prioridade: 'baixa', status: 'a_fazer' })
       ],
       eventos: [{ id: 1, tarefa_id: 1, autor_id: 'p4', tipo: 'comentario', texto: 'Funcionou com um dump só da estrutura.', criado_em: iso(8) }]
@@ -177,6 +185,14 @@ class DemoStore {
   async pessoas() { return this.d.pessoas.map(p => ({ ...p })); }
   async niveis() { return { ...this.d.niveis }; }
   async tarefas() { return this.d.tarefas.map(t => ({ ...t })); }
+  async atividades() { return (this.d.atividades || []).map(a => ({ ...a })); }
+  async salvarAtividade(a) {
+    if (!this.d.atividades) { this.d.atividades = []; this.d.seqA = 1; }
+    if (a.id) Object.assign(this.d.atividades.find(x => x.id === a.id), a);
+    else this.d.atividades.push({ ...a, id: this.d.seqA++, criado_em: new Date().toISOString() });
+    this.salvar();
+  }
+  async excluirAtividade(id) { this.d.atividades = this.d.atividades.filter(a => a.id !== id); this.d.tarefas.forEach(t => { if (t.atividade_id === id) t.atividade_id = null; }); this.salvar(); }
   evento(tarefa_id, tipo, texto) { this.d.eventos.push({ id: ++this.d.seqE, tarefa_id, autor_id: 'p1', tipo, texto, criado_em: new Date().toISOString() }); }
   async salvarTarefa(dados) {
     const agora = new Date().toISOString();
@@ -243,6 +259,13 @@ class SupaStore {
   async pessoas() { return this.ok(await this.sb.from('pessoas').select('*').order('nome')); }
   async niveis() { const r = this.ok(await this.sb.from('niveis').select('pessoa_id,nivel')); return Object.fromEntries(r.map(x => [x.pessoa_id, x.nivel])); }
   async tarefas() { return this.ok(await this.sb.from('tarefas').select('*').order('id')); }
+  async atividades() { return this.ok(await this.sb.from('atividades').select('*').order('nome')); }
+  async salvarAtividade(a) {
+    const c = { nome: a.nome, descricao: a.descricao, resultado: a.resultado, responsavel_id: a.responsavel_id, inicio: a.inicio, prazo: a.prazo, situacao: a.situacao, atualizado_em: new Date().toISOString() };
+    if (a.id) this.ok(await this.sb.from('atividades').update(c).eq('id', a.id));
+    else this.ok(await this.sb.from('atividades').insert(c));
+  }
+  async excluirAtividade(id) { this.ok(await this.sb.from('atividades').delete().eq('id', id)); }
   async salvarTarefa(dados) {
     const c = {}; CAMPOS.forEach(k => { if (k in dados) c[k] = nulo(dados[k]); });
     if (dados.id) this.ok(await this.sb.from('tarefas').update(c).eq('id', dados.id));
@@ -263,7 +286,8 @@ class SupaStore {
 }
 
 /* ===== Estado e carregamento ===== */
-const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], aba: 'quadro', filtro: { pessoa: '', tipo: '', projeto: '' } };
+const S = { store: null, eu: null, pessoas: [], niveis: {}, tarefas: [], atividades: [], temAtiv: false, abertas: {}, aba: 'quadro', filtro: { pessoa: '', tipo: '', projeto: '', atividade: '' } };
+const nomeAtiv = id => (S.atividades.find(a => a.id === id) || {}).nome || '';
 const $ = sel => document.querySelector(sel);
 const nomeDe = id => (S.pessoas.find(p => p.id === id) || {}).nome || '';
 const coord = () => !!(S.eu && S.eu.coordena);
@@ -272,8 +296,11 @@ function toast(t) { const el = document.createElement('div'); el.className = 'to
 function erro(e) { console.error(e); toast('Não foi possível concluir: ' + (e.message || e)); }
 
 async function carregar() {
-  const [p, n, t] = await Promise.all([S.store.pessoas(), S.store.niveis(), S.store.tarefas()]);
-  S.pessoas = p; S.niveis = n; S.tarefas = t;
+  /* Se a tabela de atividades ainda não existir no banco, o quadro segue funcionando sem elas. */
+  const ativ = S.store.atividades().then(a => ({ ok: true, a }), e => { console.warn('Atividades indisponíveis:', e); return { ok: false, a: [] }; });
+  const [p, n, t, a] = await Promise.all([S.store.pessoas(), S.store.niveis(), S.store.tarefas(), ativ]);
+  S.pessoas = p; S.niveis = n; S.tarefas = t; S.atividades = a.a; S.temAtiv = a.ok;
+  if (!S.temAtiv) { S.filtro.atividade = ''; if (S.aba === 'atividades') S.aba = 'quadro'; }
   render();
 }
 
@@ -345,19 +372,22 @@ function telaLogin() {
 
 /* ===== Renderização ===== */
 function render() {
-  const abas = [['quadro', 'Quadro'], ['painel', 'Painel']];
+  const abas = [['quadro', 'Quadro']];
+  if (S.temAtiv) abas.push(['atividades', 'Atividades']);
+  abas.push(['painel', 'Painel']);
   if (coord()) abas.push(['equipe', 'Equipe']);
   $('#nav').innerHTML = abas.map(([id, n]) => `<button data-aba="${id}" class="${S.aba === id ? 'on' : ''}" aria-current="${S.aba === id}">${n}</button>`).join('');
   $('#user').innerHTML = `${esc(S.eu.nome)}${S.store.demo ? '' : ' <button id="sair">Sair</button>'}`;
   if ($('#sair')) $('#sair').onclick = () => S.store.sair();
   if (S.aba === 'equipe' && !coord()) S.aba = 'quadro';
-  $('#app').innerHTML = S.aba === 'quadro' ? vQuadro() : S.aba === 'painel' ? vPainel() : vEquipe();
+  $('#app').innerHTML = S.aba === 'quadro' ? vQuadro() : S.aba === 'atividades' ? vAtividades() : S.aba === 'painel' ? vPainel() : vEquipe();
 }
 
 function cartao(t) {
   const atrasada = t.prazo && t.status !== 'entregue' && t.prazo < hoje();
   const tipo = t.categoria || 'outro', pri = t.prioridade || 'normal';
   return `<article class="tcard" draggable="true" tabindex="0" data-id="${t.id}" aria-label="Tarefa ${t.id}: ${esc(t.titulo)}">
+    ${t.atividade_id && nomeAtiv(t.atividade_id) ? `<p class="ativ">${esc(nomeAtiv(t.atividade_id))}</p>` : ''}
     ${t.projeto ? `<p class="proj">${esc(t.projeto)}</p>` : ''}
     <div class="meta"><span class="tp">${esc(TIPOS[tipo] || tipo)}</span>${pri !== 'normal' ? `<span class="pri ${pri}">${PRIORIDADES[pri]}</span>` : ''}<span>#${t.id}</span>${t.usou_ia ? '<span class="ia">Com IA</span>' : ''}</div>
     <h3>${esc(t.titulo)}</h3>
@@ -372,7 +402,8 @@ function filtradas() {
   return S.tarefas.filter(t =>
     (!f.pessoa || (f.pessoa === 'minhas' ? (t.responsavel_id === S.eu.id || t.revisor_id === S.eu.id) : f.pessoa === 'ninguem' ? !t.responsavel_id : t.responsavel_id === f.pessoa)) &&
     (!f.tipo || (t.categoria || 'outro') === f.tipo) &&
-    (!f.projeto || (t.projeto || '').trim() === f.projeto));
+    (!f.projeto || (t.projeto || '').trim() === f.projeto) &&
+    (!f.atividade || (f.atividade === 'sem' ? !t.atividade_id : String(t.atividade_id) === f.atividade)));
 }
 const ordenar = (a, b) => (ORDEM_PRI[a.prioridade || 'normal'] - ORDEM_PRI[b.prioridade || 'normal']) || String(a.prazo || '9999').localeCompare(String(b.prazo || '9999')) || a.id - b.id;
 
@@ -381,6 +412,7 @@ function vQuadro() {
   const opt = (v, n, sel) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(n)}</option>`;
   return `<div class="toolbar"><button class="btn primary" data-act="nova">Nova tarefa</button>
     <select data-filtro="pessoa" aria-label="Filtrar por pessoa">${opt('', 'Todas as pessoas', f.pessoa)}${opt('minhas', 'Só as minhas', f.pessoa)}${opt('ninguem', 'Sem responsável', f.pessoa)}${S.pessoas.filter(p => p.ativo !== false).map(p => opt(p.id, p.nome, f.pessoa)).join('')}</select>
+    ${S.temAtiv ? `<select data-filtro="atividade" aria-label="Filtrar por atividade">${opt('', 'Todas as atividades', f.atividade)}${opt('sem', 'Sem atividade', f.atividade)}${S.atividades.map(a => opt(String(a.id), a.nome, f.atividade)).join('')}</select>` : ''}
     <select data-filtro="tipo" aria-label="Filtrar por tipo">${opt('', 'Todos os tipos', f.tipo)}${Object.entries(TIPOS).map(([k, v]) => opt(k, v, f.tipo)).join('')}</select>
     <select data-filtro="projeto" aria-label="Filtrar por sistema ou projeto">${opt('', 'Todos os sistemas e projetos', f.projeto)}${projetos().map(p => opt(p, p, f.projeto)).join('')}</select>
     <span class="muted">Arraste os cartões entre as colunas, ou abra um cartão para editar.</span></div>
@@ -424,6 +456,7 @@ function vPainel() {
   <div class="grid two" style="margin-top:16px">
     <div class="panel"><h2>Abertas por pessoa</h2>
       ${porPessoa.length ? `<table><tr><th>Pessoa</th><th>A fazer</th><th>Fazendo</th><th>Revisão</th><th>Atrasadas</th></tr>${porPessoa.map(x => `<tr><td>${esc(x.nome)}</td><td>${x.a_fazer}</td><td>${x.fazendo}</td><td>${x.revisao}</td><td class="${x.atras ? 'atras' : ''}">${x.atras}</td></tr>`).join('')}</table>` : '<p class="muted">Nenhuma tarefa aberta com responsável.</p>'}</div>
+    ${S.temAtiv ? `<div class="panel"><h2>Atividades em andamento</h2>${S.atividades.filter(a => a.situacao === 'andamento').length ? `<table>${S.atividades.filter(a => a.situacao === 'andamento').map(a => { const r = resumoAtiv(S.tarefas.filter(t => t.atividade_id === a.id)); return `<tr><td>${esc(a.nome)}</td><td style="width:40%"><div class="prog"><b style="width:${r.pct}%"></b></div></td><td>${r.ent}/${r.total}</td></tr>`; }).join('')}</table>` : '<p class="muted">Nenhuma atividade em andamento.</p>'}<p class="muted">Detalhe na aba Atividades.</p></div>` : ''}
     <div class="panel"><h2>Abertas por tipo</h2>
       ${porTipo.length ? `<table>${porTipo.map(([n, c]) => `<tr><td>${esc(n)}</td><td>${c}</td></tr>`).join('')}</table>` : '<p class="muted">Nenhuma tarefa aberta.</p>'}</div>
   </div>
@@ -436,6 +469,97 @@ function vPainel() {
       <p class="muted">1 Chat · 2 Entender · 3 Agente · 4 Autonomia</p></div>
   </div>
   <p class="muted" style="margin-top:16px">As médias de horas usam só as tarefas entregues que tiveram horas registradas.</p>`;
+}
+
+/* ===== Atividades: o trabalho visto de cima ===== */
+function resumoAtiv(ts) {
+  const ent = ts.filter(t => t.status === 'entregue').length;
+  const and = ts.filter(t => t.status === 'fazendo' || t.status === 'revisao').length;
+  const atras = ts.filter(t => t.status !== 'entregue' && t.prazo && t.prazo < hoje()).length;
+  const horas = ts.reduce((s, t) => s + (t.horas != null ? Number(t.horas) : 0), 0);
+  const pessoas = [...new Set(ts.map(t => t.responsavel_id).filter(Boolean))].map(nomeDe).filter(Boolean);
+  return { total: ts.length, ent, and, afazer: ts.filter(t => t.status === 'a_fazer').length, atras, horas, pessoas, pct: ts.length ? Math.round(100 * ent / ts.length) : 0 };
+}
+
+function vAtividades() {
+  const ordemSit = { andamento: 0, planejada: 1, pausada: 2, concluida: 3 };
+  const lista = [...S.atividades].sort((a, b) => (ordemSit[a.situacao] - ordemSit[b.situacao]) || String(a.prazo || '9999').localeCompare(String(b.prazo || '9999')) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const linhas = lista.map(a => ({ a, ts: S.tarefas.filter(t => t.atividade_id === a.id) }));
+  const soltas = S.tarefas.filter(t => !t.atividade_id || !S.atividades.some(a => a.id === t.atividade_id));
+  const ativas = lista.filter(a => a.situacao === 'andamento');
+  const vencidas = lista.filter(a => a.situacao !== 'concluida' && a.prazo && a.prazo < hoje());
+  const comAtraso = linhas.filter(x => x.a.situacao !== 'concluida' && resumoAtiv(x.ts).atras);
+  const sub = ts => ts.length ? ts.sort(ordenar).map(t => `<tr class="sub"><td colspan="2">#${t.id} ${esc(t.titulo)}</td><td>${esc(STATUS_NOME[t.status])}</td><td>${esc(nomeDe(t.responsavel_id) || 'Sem responsável')}</td><td class="${t.prazo && t.status !== 'entregue' && t.prazo < hoje() ? 'atras' : ''}">${fmtData(t.prazo)}</td><td colspan="2"><button type="button" class="btn" data-abrir-tarefa="${t.id}">Abrir</button></td></tr>`).join('') : '<tr class="sub"><td colspan="7" class="muted">Nenhuma tarefa ligada ainda.</td></tr>';
+  const linha = (chave, nome, sit, resp, prazo, ts, editar) => {
+    const r = resumoAtiv(ts), aberta = !!S.abertas[chave];
+    const venc = prazo && sit !== 'concluida' && prazo < hoje();
+    return `<tr class="arow" data-expandir="${chave}" tabindex="0" aria-expanded="${aberta}">
+      <td><b>${aberta ? '▾' : '▸'} ${esc(nome)}</b>${r.pessoas.length ? `<br><span class="muted">${esc(r.pessoas.join(', '))}</span>` : ''}</td>
+      <td>${sit ? `<span class="sit ${sit}">${SITUACOES[sit]}</span>` : ''}</td>
+      <td><div class="prog" role="img" aria-label="${r.ent} de ${r.total} tarefas entregues"><b style="width:${r.pct}%"></b></div><span class="muted">${r.ent} de ${r.total} entregues</span></td>
+      <td>${resp ? esc(nomeDe(resp)) : '<span class="muted">–</span>'}</td>
+      <td class="${venc ? 'atras' : ''}">${prazo ? fmtData(prazo) : '<span class="muted">–</span>'}</td>
+      <td>${r.and} em andamento · ${r.afazer} a fazer${r.atras ? ` · <span class="atras">${r.atras} atrasada${r.atras > 1 ? 's' : ''}</span>` : ''}${r.horas ? `<br><span class="muted">${num(r.horas)} h registradas</span>` : ''}</td>
+      <td>${editar ? `<button type="button" class="btn" data-editar-ativ="${editar}">Editar</button>` : ''}</td></tr>
+      ${aberta ? sub(ts) : ''}`;
+  };
+  return `<div class="toolbar"><button class="btn primary" data-act="nova-ativ">Nova atividade</button>
+    <span class="muted">Cada atividade junta as tarefas de um mesmo trabalho. Clique numa linha para ver as tarefas dela.</span></div>
+  <div class="grid kpis">
+    <div class="kpi"><p class="l">Atividades em andamento</p><p class="v">${ativas.length}</p><p class="s">${lista.length} cadastradas no total</p></div>
+    <div class="kpi"><p class="l">Atividades com tarefa atrasada</p><p class="v" style="${comAtraso.length ? 'color:var(--err)' : ''}">${comAtraso.length}</p><p class="s">${vencidas.length} com prazo da atividade vencido</p></div>
+    <div class="kpi"><p class="l">Tarefas sem atividade</p><p class="v">${soltas.filter(t => t.status !== 'entregue').length}</p><p class="s">Abertas que ainda não foram agrupadas</p></div>
+  </div>
+  <div class="panel" style="margin-top:16px;overflow-x:auto"><h2>Andamento por atividade</h2>
+    ${lista.length || soltas.length ? `<table><tr><th>Atividade</th><th>Situação</th><th>Progresso</th><th>Responsável</th><th>Prazo</th><th>Tarefas</th><th></th></tr>
+    ${linhas.map(x => linha('a' + x.a.id, x.a.nome, x.a.situacao, x.a.responsavel_id, x.a.prazo, x.ts, x.a.id)).join('')}
+    ${soltas.length ? linha('sem', 'Sem atividade', null, null, null, soltas, null) : ''}</table>` : '<p class="muted">Nenhuma atividade ainda. Crie a primeira e ligue as tarefas a ela.</p>'}
+    <p class="muted">O progresso conta tarefas entregues sobre o total ligado à atividade.</p></div>`;
+}
+
+function abrirAtividade(a) {
+  const nova = !a;
+  a = a || { situacao: 'andamento', inicio: hoje() };
+  const dlg = $('#dlg');
+  const pes = '<option value="">Ninguém</option>' + S.pessoas.filter(p => p.ativo !== false).map(p => `<option value="${p.id}" ${p.id === a.responsavel_id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('');
+  const ligadas = nova ? 0 : S.tarefas.filter(t => t.atividade_id === a.id).length;
+  dlg.innerHTML = `<form id="fativ" method="dialog">
+    <div class="dlg-h"><h2>${nova ? 'Nova atividade' : 'Atividade'}</h2><button type="button" data-fechar aria-label="Fechar">×</button></div>
+    <div class="dlg-b"><div id="ferr"></div>
+      <label class="f" style="margin-bottom:12px">Nome <span class="hint">curto, como a chefia chama o trabalho</span><input name="nome" required maxlength="120" value="${esc(a.nome)}"></label>
+      <div class="row">
+        <label class="f">Situação<select name="situacao">${Object.entries(SITUACOES).map(([k, v]) => `<option value="${k}" ${a.situacao === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="f">Responsável<select name="responsavel_id">${pes}</select></label>
+      </div>
+      <div class="row">
+        <label class="f">Início<input type="date" name="inicio" value="${esc(a.inicio || '')}"></label>
+        <label class="f">Prazo<input type="date" name="prazo" value="${esc(a.prazo || '')}"></label>
+      </div>
+      <label class="f" style="margin-bottom:12px">Descrição <span class="hint">o que é e para quem</span><textarea name="descricao" maxlength="2000">${esc(a.descricao)}</textarea></label>
+      <label class="f" style="margin-bottom:12px">Resultado esperado <span class="hint">o que a chefia recebe no fim</span><textarea name="resultado" maxlength="1000">${esc(a.resultado)}</textarea></label>
+      <div class="acts">${!nova && coord() ? '<button type="button" class="btn danger" data-excluir>Excluir</button>' : ''}<span class="sp"></span>
+        ${nova ? '' : '<button type="button" class="btn" data-nova-tarefa-ativ>Nova tarefa nesta atividade</button>'}
+        <button type="button" class="btn" data-fechar>Cancelar</button><button type="submit" class="btn primary">Salvar</button></div>
+      ${ligadas ? `<p class="muted">${ligadas} tarefa${ligadas > 1 ? 's' : ''} ligada${ligadas > 1 ? 's' : ''}. Se excluir a atividade, elas continuam no quadro, sem atividade.</p>` : ''}
+    </div></form>`;
+  dlg.showModal();
+  const form = $('#fativ');
+  dlg.onclick = async ev => {
+    if (ev.target.closest('[data-fechar]')) return dlg.close();
+    if (ev.target.closest('[data-nova-tarefa-ativ]')) { dlg.close(); return abrirTarefa(null, { atividade: a.id }); }
+    if (ev.target.closest('[data-excluir]')) {
+      if (!confirmarDentro('Excluir esta atividade?')) return;
+      try { await S.store.excluirAtividade(a.id); dlg.close(); await carregar(); toast('Atividade excluída'); } catch (e) { erro(e); }
+    }
+  };
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const fd = new FormData(form), d = { id: a.id };
+    ['nome', 'situacao', 'responsavel_id', 'inicio', 'prazo', 'descricao', 'resultado'].forEach(k => d[k] = nulo(String(fd.get(k) || '').trim()));
+    if (!d.nome) { $('#ferr').innerHTML = '<div class="msg err" role="alert">Dê um nome para a atividade.</div>'; return; }
+    if (d.inicio && d.prazo && d.prazo < d.inicio) { $('#ferr').innerHTML = '<div class="msg err" role="alert">O prazo não pode ser antes do início.</div>'; return; }
+    try { await S.store.salvarAtividade(d); dlg.close(); await carregar(); toast(nova ? 'Atividade criada' : 'Atividade salva'); } catch (e) { erro(e); }
+  };
 }
 
 function vEquipe() {
@@ -476,7 +600,7 @@ function opcoesPessoas(sel, nivelTarefa) {
 
 async function abrirTarefa(t, opts = {}) {
   const nova = !t;
-  t = t ? { ...t, ...opts.forcar } : { status: 'a_fazer', nivel: 1, categoria: S.filtro.tipo || 'outro', prioridade: 'normal', projeto: S.filtro.projeto || '' };
+  t = t ? { ...t, ...opts.forcar } : { status: 'a_fazer', nivel: 1, atividade_id: /^\d+$/.test(S.filtro.atividade) ? Number(S.filtro.atividade) : (opts.atividade || null), categoria: S.filtro.tipo || 'outro', prioridade: 'normal', projeto: S.filtro.projeto || '' };
   const dlg = $('#dlg');
   const f = (k, rot, dica, tipo = 'textarea') => `<label class="f">${rot}${dica ? ` <span class="hint">${dica}</span>` : ''}${tipo === 'textarea' ? `<textarea name="${k}">${esc(t[k])}</textarea>` : `<input name="${k}" value="${esc(t[k])}">`}</label>`;
   dlg.innerHTML = `<form id="ftarefa" method="dialog">
@@ -484,6 +608,7 @@ async function abrirTarefa(t, opts = {}) {
     <div class="dlg-b">
       ${opts.aviso ? `<div class="msg info">${esc(opts.aviso)}</div>` : ''}<div id="ferr"></div>
       <label class="f" style="margin-bottom:12px">Título<input name="titulo" required value="${esc(t.titulo)}"></label>
+      ${S.temAtiv ? `<label class="f" style="margin-bottom:12px">Atividade <span class="hint">o trabalho maior do qual esta tarefa faz parte</span><select name="atividade_id"><option value="">Sem atividade</option>${S.atividades.filter(a => a.situacao !== 'concluida' || a.id === t.atividade_id).map(a => `<option value="${a.id}" ${a.id === t.atividade_id ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select></label>` : ''}
       <div class="row">
         <label class="f">Tipo<select name="categoria">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${(t.categoria || 'outro') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="f">Sistema ou projeto<input name="projeto" maxlength="80" list="lprojetos" value="${esc(t.projeto || '')}" placeholder="Ex.: GETEC, BIs, PSH"></label>
@@ -545,6 +670,7 @@ async function abrirTarefa(t, opts = {}) {
     CAMPOS.forEach(c => { if (fd.has(c)) d[c] = fd.get(c); });
     d.titulo = (d.titulo || '').trim();
     d.projeto = (d.projeto || '').trim();
+    if ('atividade_id' in d) d.atividade_id = d.atividade_id ? Number(d.atividade_id) : null;
     d.nivel = Number(d.nivel);
     d.horas = d.horas === '' ? null : Number(d.horas);
     d.usou_ia = d.usou_ia === 'sim' ? true : d.usou_ia === 'nao' ? false : null;
@@ -599,12 +725,22 @@ document.addEventListener('click', async ev => {
   const aba = ev.target.closest('[data-aba]');
   if (aba) { S.aba = aba.dataset.aba; return render(); }
   if (ev.target.closest('[data-act="nova"]')) return abrirTarefa(null);
+  if (ev.target.closest('dialog')) return;
+  if (ev.target.closest('[data-act="nova-ativ"]')) return abrirAtividade(null);
+  const ed = ev.target.closest('[data-editar-ativ]');
+  if (ed) return abrirAtividade(S.atividades.find(a => a.id === Number(ed.dataset.editarAtiv)));
+  const at = ev.target.closest('[data-abrir-tarefa]');
+  if (at) return abrirTarefa(S.tarefas.find(t => t.id === Number(at.dataset.abrirTarefa)));
+  const ex = ev.target.closest('[data-expandir]');
+  if (ex) { S.abertas[ex.dataset.expandir] = !S.abertas[ex.dataset.expandir]; return render(); }
   const c = ev.target.closest('.tcard');
   if (c && !ev.target.closest('dialog')) return abrirTarefa(S.tarefas.find(t => t.id === Number(c.dataset.id)));
 });
 document.addEventListener('keydown', ev => {
   const c = ev.target.closest && ev.target.closest('.tcard');
   if (c && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); abrirTarefa(S.tarefas.find(t => t.id === Number(c.dataset.id))); }
+  const ex = ev.target.closest && ev.target.closest('[data-expandir]');
+  if (ex && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); S.abertas[ex.dataset.expandir] = !S.abertas[ex.dataset.expandir]; render(); }
 });
 document.addEventListener('change', async ev => {
   const fk = ev.target.dataset && ev.target.dataset.filtro;
