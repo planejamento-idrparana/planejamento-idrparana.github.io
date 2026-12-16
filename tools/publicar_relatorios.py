@@ -8,6 +8,8 @@ Uso: py -3 tools/publicar_relatorios.py
 import json
 import random
 import re
+import unicodedata
+from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -15,14 +17,14 @@ OUT = ROOT / "relatorios"
 E = Path("E:/")
 DEC = json.JSONDecoder()
 
-# campos de produtor que o relatório do Leite usa fora da tabela nominal (que não é exibida)
-LC_CAMPOS = ("nucleo", "municipio", "laticinios", "localizado","atendido", "n_atend",
-             "n_prog", "horas", "programas", "quantidade", "recencia", "frequencia",
-             "dap", "caf_status")
+# Município com menos produtores que isto não aparece: o total já diria a situação de uma pessoa.
+MINIMO = 3
 PESSOA = re.compile(r"\d{11}|@|^\d{2}\.\d{3}\.\d{3} ")  # CPF no nome, e-mail ou padrão MEI
-PJ = re.compile(r"\b(LTDA|S\.A\b|S/A\b|SA$|SOCIEDADE|COOPERATIVA|COOP\b|ASSOCIA|SINDICATO|FUNDA[CÇ]|"
+# Só formas que indicam pessoa jurídica. "Serviços", "comércio" e afins ficam de fora: empresário
+# individual registra o próprio nome assim ("Fulano de Tal Serviços").
+PJ = re.compile(r"\b(LTDA|LIMITADA|S\.A\b|S/A\b|SA$|S/?S\b|SOCIEDADE|COOPERATIVA|COOP\b|ASSOCIA|SINDICATO|FUNDA[CÇ]|"
                 r"INSTITUTO|COMPANHIA|CIA\b|CONSORCIO|CONDOMINIO|IGREJA|PREFEITURA|MUNICIPIO|"
-                r"EMPRESA|SERVICO|UNIVERSIDADE|FEDERACAO|CENTRAL|COMERCIO|INDUSTRIA)", re.I)
+                r"UNIVERSIDADE|FEDERACAO)", re.I)
 
 
 def json_em(texto: str, marcador: str):
@@ -39,33 +41,90 @@ def troca(texto: str, marcador: str, fn) -> str:
     return texto[:i] + json.dumps(fn(obj), ensure_ascii=False, separators=(",", ":")) + texto[j:]
 
 
+def norma(s: str) -> str:
+    return re.sub(r"[^A-Z ]", "", unicodedata.normalize("NFD", (s or "").upper()).replace("-", " ")).strip()
+
+
+def edita(t: str, *pares: tuple) -> str:
+    for de, para in pares:
+        assert t.count(de) == 1, f"esperava 1x, achei {t.count(de)}x: {de[:70]}"
+        t = t.replace(de, para)
+    return t
+
+
 def leite(t: str) -> str:
-    def dados(d):
-        rnd = random.Random(42)
-        prods = [{k: p.get(k) for k in LC_CAMPOS} for p in d["produtores"]]
-        # A página só cruza laticínio com núcleo (cartões) e município com atendimento (mapas).
-        # Sortear os laticínios dentro do núcleo mantém essas contagens exatas e desfaz o
-        # vínculo laticínio + município + histórico de ATER de um produtor específico.
-        por_nucleo = {}
-        for p in prods:
-            por_nucleo.setdefault(p["nucleo"], []).append(p)
-        for grupo in por_nucleo.values():
-            lats = [p["laticinios"] for p in grupo]
-            rnd.shuffle(lats)
-            for p, lat in zip(grupo, lats):
-                p["laticinios"] = lat
-        rnd.shuffle(prods)  # ordem original seguia o cadastro
-        return {**d, "produtores": prods}
-
-    def perfis(p):
-        return {**p, "profiles": [{**x, "municipio": ""} for x in p["profiles"]]}
-
+    """Nenhuma informação de produtor individual sai na página: só totais por regional, município
+    (com 3 ou mais produtores), situação e laticínio. Os totais exibidos são os do original."""
     if not t.lstrip().lower().startswith("<!doctype"):  # a versão de revisão é um fragmento
         t = ('<!doctype html>\n<meta charset="utf-8">\n'
              '<meta name="viewport" content="width=device-width, initial-scale=1">\n' + t)
     t = sem_revisao(t)
-    t = troca(t, "const DATA =", dados)
-    return troca(t, "const PROFILES =", perfis) if re.search(r"const PROFILES\s*=", t) else t
+    prods = json_em(t, "const DATA =")[0]["produtores"]
+    cob = json_em(t, "const MUNCOV =")[0]
+    mapa = {m["cod"]: m for m in json_em(t, "const MUNMAP =")[0]["municipios"]}
+    cod = {norma(m["nome"]): c for c, m in mapa.items()}
+    ativo = re.search(r"const REC_ATIVO = '([^']+)'", t)[1]
+
+    # Municípios a ocultar, pelas duas bases. Se só um da regional ficasse oculto, daria para
+    # descobri-lo subtraindo os demais do total: oculta também o segundo menor.
+    n = Counter(cod[norma(p["municipio"])] for p in prods if norma(p["municipio"]) in cod)
+    tam = {c: min(x for x in (n[c], cob.get(c, {}).get("total", 0)) if x) for c in set(n) | set(cob) if n[c] or cob.get(c, {}).get("total")}
+    ocultos = {c for c, x in tam.items() if x < MINIMO}
+    for nucleo in {m["nucleo"] for m in mapa.values()}:
+        daqui = sorted((c for c in tam if mapa[c]["nucleo"] == nucleo), key=lambda c: (tam[c], c))
+        if sum(c in ocultos for c in daqui) == 1 and len(daqui) > 1:
+            ocultos.add(daqui[1])
+
+    classe = lambda p: "g" if p["recencia"] == ativo else "a" if p["atendido"] else "c"
+    horas_classe, horas_nucleo, atendidos = Counter(), Counter(), Counter()
+    for p in prods:
+        h = float(p["horas"] or 0)
+        horas_classe[classe(p)] += h
+        horas_nucleo[p["nucleo"]] += h
+        atendidos[p["nucleo"]] += bool(p["atendido"])
+
+    rnd, lats = random.Random(42), defaultdict(list)
+    for p in prods:
+        lats[p["nucleo"]].append(p["laticinios"])
+    for v in lats.values():
+        rnd.shuffle(v)  # o laticínio só é contado por regional: desfaz o vínculo com o município
+
+    def linha(p):
+        c = cod.get(norma(p["municipio"]))
+        return {"nucleo": p["nucleo"], "municipio": mapa[c]["nome"] if c and c not in ocultos else "",
+                "atendido": bool(p["atendido"]), "recencia": ativo if classe(p) == "g" else None,
+                "laticinios": lats[p["nucleo"]].pop(),
+                "horas": horas_nucleo[p["nucleo"]] / atendidos[p["nucleo"]] if p["atendido"] else 0}  # média da regional
+
+    linhas = sorted((linha(p) for p in prods), key=lambda r: json.dumps([r["nucleo"], r["municipio"], r["atendido"], r["recencia"]]))
+    total_atend = sum(int(p["n_atend"] or 0) for p in prods)
+    t = troca(t, "const DATA =", lambda d: {**d, "produtores": linhas})
+    t = troca(t, "const MUNCOV =", lambda m: {c: v for c, v in m.items() if c not in ocultos})
+    t = troca(t, "const GRP =", lambda g: {**g, "grupos": [{**{k: v for k, v in x.items() if k != "gkey"}, "nome": x["nome"] or "Grupo sem nome no cadastro"}
+                                                    for x in g["grupos"]]})  # gkey traz o registro do extensionista
+    t = troca(t, "const PROFILES =", lambda p: None)
+    # A página somava os municípios para chegar à regional; com os pequenos ocultos, a soma vai pronta.
+    regional = {}
+    for c, v in cob.items():
+        a = regional.setdefault(mapa[c]["nucleo"], {"nome": mapa[c]["nucleo"], "total": 0, "atend": 0, "grupo": 0})
+        for k in ("total", "atend", "grupo"):
+            a[k] += v.get(k) or 0
+    t, k = re.subn(r"var PORNUCLEO = \(function \(\) \{.*?\n  \}\)\(\);", lambda _: "var PORNUCLEO = {};\n  "
+                   + json.dumps(list(regional.values()), ensure_ascii=False) + ".forEach(function (a) { PORNUCLEO[chave(a.nome)] = a; });", t, flags=re.S)
+    assert k == 1
+    i = t.index('id="profcard"')
+    t = t[:t.rindex("<section", 0, i)] + t[t.index("</section>", i) + len("</section>"):]
+    t = re.sub(r"const REC_ATIVO_LOCAL = '[^']+'|var REC_ATIVO_LOCAL = '[^']+'", f"var REC_ATIVO_LOCAL = '{ativo}'", t)
+    t, k = re.subn(r"const TOTAL_ATEND = prod\.reduce\([^\n]*", f"const TOTAL_ATEND = {total_atend};", t)
+    t, j = re.subn(r"const segHoras = g => [^\n]*", "const segHoras = g => (" + json.dumps({c: round(horas_classe[c], 1) for c in "gac"}) + ")[g];", t)
+    assert (k, j) == (1, 1)
+    return edita(
+        t,
+        ("else h+='sem '+MUNNOUN+' do programa';", f"else h+='sem '+MUNNOUN+' do programa, ou com número pequeno demais para divulgar';"),
+        ("'<br>sem produtores do programa'", "'<br>sem produtores do programa, ou com número pequeno demais para divulgar'"),
+        ("municípios com produtores`", "municípios com dado divulgado`"),
+        ("por não terem município identificável no '\n          + 'cadastro do programa.", "por não terem município identificável no '\n          + 'cadastro do programa ou por estarem em municípios com poucos produtores, não divulgados."),
+        ("Municípios em cinza não possuem produtores do programa.", "Municípios em cinza não possuem produtores do programa ou têm poucos, e por isso não são divulgados."))
 
 
 def sem_revisao(t: str) -> str:
@@ -88,6 +147,13 @@ def compra_direta(t: str) -> str:
     return t.replace(" — v6</title>", "</title>")
 
 
+ANOTACOES = {
+    "Indicação de Interessadas": "Interesse em jardinagem e floricultura",
+    "Projeto de Paisagismo do": "Intercâmbio sobre projeto de paisagismo",
+    "Abacate Tokushima": "Visita a viveiro de mudas de abacate",
+}
+
+
 def plantas(t: str) -> str:
     def cnpj(c):
         # só pessoa jurídica identificável mantém nome e CNPJ
@@ -102,6 +168,16 @@ def plantas(t: str) -> str:
                 for x in r["registros"]]
         return {**r, "registros": regs}
 
+    def getec(g):
+        # anotação livre do extensionista: troca as que citam pessoas (todas foram lidas em 2026-12-15)
+        def limpa(x):
+            for trecho, novo in ANOTACOES.items():
+                if trecho in x["observ"]:
+                    return {**x, "observ": novo}
+            return x
+        return {**g, "atendOrnamentais": [limpa(x) for x in g["atendOrnamentais"]]}
+
+    t = troca(t, '"getec":', getec)
     t = troca(t, '"cnpj":', cnpj)
     t = troca(t, '"renasem":', renasem)
     return t.replace("sem informação de sócios ou pessoas físicas além do que consta nos "
